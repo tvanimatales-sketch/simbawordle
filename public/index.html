@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Wordle Duel — Multiplayer</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- LOBBY SCREEN -->
+  <section id="lobby" class="screen active">
+    <div class="lobby-card">
+      <h1 class="logo">WORDLE<span>DUEL</span></h1>
+      <p class="tagline">Race a friend to guess the 5-letter word</p>
+
+      <div class="form-group">
+        <label for="username">Your name</label>
+        <input id="username" type="text" maxlength="16" placeholder="Enter username" autocomplete="off" />
+      </div>
+
+      <div class="lobby-actions">
+        <button id="createBtn" class="btn btn-primary">Create Room</button>
+        <div class="divider"><span>or</span></div>
+        <div class="join-row">
+          <input id="roomCode" type="text" maxlength="5" placeholder="ROOM CODE" autocomplete="off" />
+          <button id="joinBtn" class="btn btn-secondary">Join</button>
+        </div>
+      </div>
+
+      <p id="lobbyError" class="error-msg"></p>
+    </div>
+  </section>
+
+  <!-- WAITING SCREEN -->
+  <section id="waiting" class="screen">
+    <div class="lobby-card">
+      <h2>Waiting for opponent...</h2>
+      <p class="tagline">Share this code with a friend</p>
+      <div class="room-code-display" id="roomCodeDisplay">-----</div>
+      <button id="copyCodeBtn" class="btn btn-secondary">Copy Code</button>
+      <button id="leaveWaitingBtn" class="btn btn-ghost">Leave</button>
+      <div class="loader"><span></span><span></span><span></span></div>
+    </div>
+  </section>
+
+  <!-- GAME SCREEN -->
+  <section id="game" class="screen">
+    <header class="game-header">
+      <button id="leaveBtn" class="btn-icon" title="Leave room">←</button>
+      <div class="header-info">
+        <span class="room-tag">Room <span id="gameRoomCode"></span></span>
+        <span class="timer" id="timer">--</span>
+      </div>
+      <button id="rulesBtn" class="btn-icon" title="Rules">?</button>
+    </header>
+
+    <div class="boards">
+      <div class="board-wrap" id="player1Wrap">
+        <div class="player-info">
+          <span class="player-name" id="player1Name">You</span>
+          <span class="player-status" id="player1Status">guessing...</span>
+        </div>
+        <div class="board" id="player1Board"></div>
+      </div>
+      <div class="board-wrap opponent" id="player2Wrap">
+        <div class="player-info">
+          <span class="player-name" id="player2Name">Opponent</span>
+          <span class="player-status" id="player2Status">waiting...</span>
+        </div>
+        <div class="board" id="player2Board"></div>
+      </div>
+    </div>
+
+    <div class="keyboard" id="keyboard"></div>
+
+    <div class="message-bar" id="messageBar"></div>
+  </section>
+
+  <!-- RESULT MODAL -->
+  <div id="resultModal" class="modal">
+    <div class="modal-content">
+      <h2 id="resultTitle">Round Over</h2>
+      <p id="resultMessage"></p>
+      <p class="word-reveal">The word was <strong id="resultWord"></strong></p>
+      <div class="modal-actions">
+        <button id="rematchBtn" class="btn btn-primary">Rematch</button>
+        <button id="exitBtn" class="btn btn-ghost">Exit to Lobby</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RULES MODAL -->
+  <div id="rulesModal" class="modal">
+    <div class="modal-content">
+      <h2>How to Play</h2>
+      <ul class="rules-list">
+        <li>Guess the 5-letter word in 6 tries.</li>
+        <li><span class="tile-mini correct">A</span> Letter is correct and in the right spot.</li>
+        <li><span class="tile-mini present">B</span> Letter is in the word but wrong spot.</li>
+        <li><span class="tile-mini absent">C</span> Letter is not in the word.</li>
+        <li>You and your opponent guess the same word.</li>
+        <li>First to guess correctly wins. Tie-breaker: fewest attempts.</li>
+        <li>You have 90 seconds total per round.</li>
+      </ul>
+      <button id="closeRulesBtn" class="btn btn-primary">Got it</button>
+    </div>
+  </div>
+
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
