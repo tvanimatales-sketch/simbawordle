@@ -2,6 +2,8 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const englishWords = require('an-array-of-english-words');
+const { ANSWERS_5, ANSWERS_6, ANSWERS_7 } = require('./answers.js');
 
 const app = express();
 const server = http.createServer(app);
@@ -9,27 +11,31 @@ const io = new Server(server);
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// 5-letter word list
-const WORDS = [
-  'apple', 'beach', 'crane', 'dance', 'eagle', 'flame', 'grape', 'house',
-  'image', 'juice', 'knife', 'lemon', 'mango', 'noble', 'ocean', 'piano',
-  'queen', 'river', 'snake', 'tiger', 'unity', 'voice', 'water', 'youth',
-  'zebra', 'brave', 'cloud', 'drink', 'earth', 'flute', 'globe', 'heart',
-  'ivory', 'jolly', 'koala', 'light', 'music', 'night', 'olive', 'pearl',
-  'quiet', 'royal', 'shine', 'tooth', 'urban', 'vivid', 'whale', 'xenon',
-  'yacht', 'angel', 'bread', 'chair', 'dream', 'enjoy', 'fairy', 'green',
-  'happy', 'input', 'joker', 'krypt', 'large', 'magic', 'novel', 'opera',
-  'plant', 'quick', 'radio', 'sword', 'truth', 'under', 'vague', 'world',
-  'craft', 'depth', 'frost', 'glory', 'haste', 'irate', 'jelly', 'lucky',
-  'merry', 'nerve', 'paint', 'quest', 'reach', 'storm', 'thumb', 'vivid',
-  'witty', 'youth', 'beast', 'charm', 'dwell', 'empty', 'flick', 'guide',
-  'hover', 'irony', 'joint', 'knock', 'lobby', 'mount', 'nymph', 'orbit'
-];
+// Build valid-word sets per length, used for guess validation
+const allValid = new Set(englishWords);
+const validByLen = { 5: new Set(), 6: new Set(), 7: new Set() };
+for (const w of englishWords) {
+  if (validByLen[w.length]) validByLen[w.length].add(w);
+}
 
-const ROUND_TIME = 90; // seconds per turn-cycle (countdown)
-const MAX_ATTEMPTS = 6;
+// Clean answer lists: dedupe, lowercase, only keep words that are real English
+function cleanAnswers(arr, len) {
+  return [...new Set(arr.map(w => w.toLowerCase()))]
+    .filter(w => w.length === len && allValid.has(w));
+}
+const answers = {
+  5: cleanAnswers(ANSWERS_5, 5),
+  6: cleanAnswers(ANSWERS_6, 6),
+  7: cleanAnswers(ANSWERS_7, 7),
+};
+console.log(`Answer pools: 5=${answers[5].length}, 6=${answers[6].length}, 7=${answers[7].length}`);
 
-// rooms: roomCode -> { players: [{id, username, guesses, finished, won}], word, started, timer, timeLeft }
+// Settings constraints
+const MIN_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 10;
+const VALID_LENGTHS = [5, 6, 7];
+
+// Rooms: roomCode -> room data
 const rooms = {};
 
 function generateRoomCode() {
@@ -41,28 +47,26 @@ function generateRoomCode() {
   return rooms[code] ? generateRoomCode() : code;
 }
 
-function pickWord() {
-  return WORDS[Math.floor(Math.random() * WORDS.length)].toLowerCase();
+function pickWord(length) {
+  const pool = answers[length] || answers[5];
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 function evaluateGuess(guess, word) {
-  // returns array of 'correct' | 'present' | 'absent' for each letter
   guess = guess.toLowerCase();
   word = word.toLowerCase();
-  const result = Array(5).fill('absent');
+  const len = word.length;
+  const result = Array(len).fill('absent');
   const wordArr = word.split('');
   const guessArr = guess.split('');
-
-  // First pass: greens
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < len; i++) {
     if (guessArr[i] === wordArr[i]) {
       result[i] = 'correct';
       wordArr[i] = null;
       guessArr[i] = null;
     }
   }
-  // Second pass: yellows
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < len; i++) {
     if (guessArr[i] === null) continue;
     const idx = wordArr.indexOf(guessArr[i]);
     if (idx !== -1) {
@@ -73,19 +77,35 @@ function evaluateGuess(guess, word) {
   return result;
 }
 
+function isValidGuess(guess, length) {
+  if (typeof guess !== 'string') return false;
+  if (guess.length !== length) return false;
+  if (!/^[a-zA-Z]+$/.test(guess)) return false;
+  return validByLen[length] && validByLen[length].has(guess.toLowerCase());
+}
+
+function sanitizeSettings(settings) {
+  let length = parseInt(settings?.length, 10);
+  let attempts = parseInt(settings?.attempts, 10);
+  if (!VALID_LENGTHS.includes(length)) length = 5;
+  if (isNaN(attempts) || attempts < MIN_ATTEMPTS || attempts > MAX_ATTEMPTS) attempts = 6;
+  return { length, attempts };
+}
+
 function publicRoomState(room) {
   return {
+    code: room.code,
+    mode: room.mode, // 'solo' or 'duel'
+    settings: room.settings,
     players: room.players.map(p => ({
       id: p.id,
       username: p.username,
-      // Public view: send guesses with feedback only (not the raw letters of opponent are still visible — that's standard Wordle behavior, opponent sees your letters)
       guesses: p.guesses,
       finished: p.finished,
       won: p.won,
       attempts: p.guesses.length
     })),
     started: room.started,
-    timeLeft: room.timeLeft,
     finished: room.finished || false,
     word: room.finished ? room.word : null,
     winner: room.winner || null
@@ -102,16 +122,13 @@ function endRound(roomCode, reason) {
   const room = rooms[roomCode];
   if (!room || room.finished) return;
   room.finished = true;
-  if (room.timer) {
-    clearInterval(room.timer);
-    room.timer = null;
-  }
-  // Determine winner
+
   const winners = room.players.filter(p => p.won);
-  if (winners.length === 1) {
+  if (room.mode === 'solo') {
+    room.winner = winners.length ? winners[0].username : null;
+  } else if (winners.length === 1) {
     room.winner = winners[0].username;
   } else if (winners.length > 1) {
-    // both got it — whoever got it in fewer guesses wins; ties = draw
     winners.sort((a, b) => a.guesses.length - b.guesses.length);
     if (winners[0].guesses.length === winners[1].guesses.length) {
       room.winner = 'draw';
@@ -119,7 +136,7 @@ function endRound(roomCode, reason) {
       room.winner = winners[0].username;
     }
   } else {
-    room.winner = null; // nobody won
+    room.winner = null;
   }
   io.to(roomCode).emit('roundEnd', {
     word: room.word,
@@ -131,44 +148,35 @@ function endRound(roomCode, reason) {
 
 function startRound(roomCode) {
   const room = rooms[roomCode];
-  if (!room || room.players.length !== 2) return;
-  room.word = pickWord();
+  if (!room) return;
+  if (room.mode === 'duel' && room.players.length !== 2) return;
+  room.word = pickWord(room.settings.length);
   room.started = true;
   room.finished = false;
   room.winner = null;
-  room.timeLeft = ROUND_TIME;
   room.players.forEach(p => {
     p.guesses = [];
     p.finished = false;
     p.won = false;
   });
-  io.to(roomCode).emit('roundStart', { timeLeft: room.timeLeft });
+  io.to(roomCode).emit('roundStart', {
+    settings: room.settings,
+    mode: room.mode
+  });
   broadcastState(roomCode);
-
-  if (room.timer) clearInterval(room.timer);
-  room.timer = setInterval(() => {
-    if (!rooms[roomCode]) {
-      clearInterval(room.timer);
-      return;
-    }
-    room.timeLeft -= 1;
-    io.to(roomCode).emit('timer', room.timeLeft);
-    if (room.timeLeft <= 0) {
-      endRound(roomCode, 'timeout');
-    }
-  }, 1000);
 }
 
 io.on('connection', (socket) => {
   console.log('Connected:', socket.id);
 
-  socket.on('createRoom', ({ username }, callback) => {
-    if (!username || !username.trim()) {
-      return callback({ error: 'Username required' });
-    }
+  socket.on('createSolo', ({ username, settings }, callback) => {
+    if (!username || !username.trim()) return callback({ error: 'Username required' });
+    const cleanSettings = sanitizeSettings(settings);
     const code = generateRoomCode();
     rooms[code] = {
       code,
+      mode: 'solo',
+      settings: cleanSettings,
       players: [{
         id: socket.id,
         username: username.trim().slice(0, 16),
@@ -178,25 +186,48 @@ io.on('connection', (socket) => {
       }],
       word: null,
       started: false,
-      finished: false,
-      timer: null,
-      timeLeft: ROUND_TIME
+      finished: false
     };
     socket.join(code);
     socket.data.room = code;
     socket.data.username = username.trim().slice(0, 16);
     callback({ success: true, roomCode: code });
+    setTimeout(() => startRound(code), 200);
+  });
+
+  socket.on('createRoom', ({ username, settings }, callback) => {
+    if (!username || !username.trim()) return callback({ error: 'Username required' });
+    const cleanSettings = sanitizeSettings(settings);
+    const code = generateRoomCode();
+    rooms[code] = {
+      code,
+      mode: 'duel',
+      settings: cleanSettings,
+      players: [{
+        id: socket.id,
+        username: username.trim().slice(0, 16),
+        guesses: [],
+        finished: false,
+        won: false
+      }],
+      word: null,
+      started: false,
+      finished: false
+    };
+    socket.join(code);
+    socket.data.room = code;
+    socket.data.username = username.trim().slice(0, 16);
+    callback({ success: true, roomCode: code, settings: cleanSettings });
     broadcastState(code);
   });
 
   socket.on('joinRoom', ({ username, roomCode }, callback) => {
-    if (!username || !username.trim()) {
-      return callback({ error: 'Username required' });
-    }
+    if (!username || !username.trim()) return callback({ error: 'Username required' });
     if (!roomCode) return callback({ error: 'Room code required' });
     const code = roomCode.toUpperCase().trim();
     const room = rooms[code];
     if (!room) return callback({ error: 'Room not found' });
+    if (room.mode !== 'duel') return callback({ error: 'This room is not a multiplayer room' });
     if (room.players.length >= 2) return callback({ error: 'Room is full' });
 
     room.players.push({
@@ -209,10 +240,8 @@ io.on('connection', (socket) => {
     socket.join(code);
     socket.data.room = code;
     socket.data.username = username.trim().slice(0, 16);
-    callback({ success: true, roomCode: code });
+    callback({ success: true, roomCode: code, settings: room.settings });
     broadcastState(code);
-
-    // auto-start when 2 players
     if (room.players.length === 2) {
       setTimeout(() => startRound(code), 1500);
     }
@@ -225,64 +254,56 @@ io.on('connection', (socket) => {
     if (!room || !room.started || room.finished) return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player || player.finished) return;
-    if (typeof guess !== 'string' || guess.length !== 5 || !/^[a-zA-Z]+$/.test(guess)) {
-      socket.emit('errorMsg', 'Invalid guess');
+
+    const wordLen = room.settings.length;
+    if (!isValidGuess(guess, wordLen)) {
+      socket.emit('invalidGuess', 'Not in word list');
       return;
     }
+
     const evaluation = evaluateGuess(guess, room.word);
     player.guesses.push({ word: guess.toLowerCase(), result: evaluation });
     if (evaluation.every(r => r === 'correct')) {
       player.won = true;
       player.finished = true;
-    } else if (player.guesses.length >= MAX_ATTEMPTS) {
+    } else if (player.guesses.length >= room.settings.attempts) {
       player.finished = true;
     }
     broadcastState(code);
 
-    // round ends when both players finished, OR someone wins immediately
     const allFinished = room.players.every(p => p.finished);
-    if (allFinished) {
-      endRound(code, 'allFinished');
-    }
+    if (allFinished) endRound(code, 'allFinished');
   });
 
-  socket.on('rematch', () => {
+  socket.on('rematch', (newSettings) => {
     const code = socket.data.room;
     if (!code) return;
     const room = rooms[code];
-    if (!room) return;
+    if (!room || !room.finished) return;
     if (!room.players.find(p => p.id === socket.id)) return;
-    if (!room.finished) return;
-    if (room.players.length !== 2) return;
-    // simple: any player can trigger rematch — could require both, but keeping simple for usability
+    if (newSettings) {
+      room.settings = sanitizeSettings(newSettings);
+    }
     startRound(code);
   });
 
-  socket.on('leaveRoom', () => {
-    handleLeave(socket);
-  });
-
+  socket.on('leaveRoom', () => handleLeave(socket));
   socket.on('disconnect', () => {
     console.log('Disconnected:', socket.id);
     handleLeave(socket);
   });
 
-  function handleLeave(socket) {
-    const code = socket.data.room;
+  function handleLeave(sock) {
+    const code = sock.data.room;
     if (!code) return;
     const room = rooms[code];
     if (!room) return;
-    room.players = room.players.filter(p => p.id !== socket.id);
-    socket.leave(code);
-    socket.data.room = null;
-
+    room.players = room.players.filter(p => p.id !== sock.id);
+    sock.leave(code);
+    sock.data.room = null;
     if (room.players.length === 0) {
-      if (room.timer) clearInterval(room.timer);
       delete rooms[code];
-    } else {
-      // notify remaining player
-      if (room.timer) clearInterval(room.timer);
-      room.timer = null;
+    } else if (room.mode === 'duel') {
       room.started = false;
       room.finished = true;
       io.to(code).emit('opponentLeft');

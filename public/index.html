@@ -6,23 +6,56 @@
 <title>Wordle Duel — Multiplayer</title>
 <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body data-theme="pastel">
 <div id="app">
+
+  <!-- Theme picker (always visible top-right) -->
+  <button id="themeBtn" class="theme-btn" title="Change theme">🎨</button>
+  <div id="themeMenu" class="theme-menu">
+    <button class="theme-option" data-theme="pastel">🌸 Pastel</button>
+    <button class="theme-option" data-theme="pixel">🎮 Pixel</button>
+    <button class="theme-option" data-theme="dark">⚡ Dark</button>
+    <button class="theme-option" data-theme="classic">📰 Classic</button>
+  </div>
 
   <!-- LOBBY SCREEN -->
   <section id="lobby" class="screen active">
     <div class="lobby-card">
       <h1 class="logo">WORDLE<span>DUEL</span></h1>
-      <p class="tagline">Race a friend to guess the 5-letter word</p>
+      <p class="tagline">Solo or with a friend, you choose ✨</p>
 
       <div class="form-group">
         <label for="username">Your name</label>
         <input id="username" type="text" maxlength="16" placeholder="Enter username" autocomplete="off" />
       </div>
 
+      <details class="settings-panel">
+        <summary>⚙️ Game Settings</summary>
+        <div class="setting-row">
+          <label>Word length</label>
+          <div class="pill-group" id="lengthPills">
+            <button class="pill active" data-length="5">5</button>
+            <button class="pill" data-length="6">6</button>
+            <button class="pill" data-length="7">7</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <label>Attempts</label>
+          <div class="pill-group" id="attemptsPills">
+            <button class="pill" data-attempts="4">4</button>
+            <button class="pill" data-attempts="5">5</button>
+            <button class="pill active" data-attempts="6">6</button>
+            <button class="pill" data-attempts="7">7</button>
+            <button class="pill" data-attempts="8">8</button>
+            <button class="pill" data-attempts="10">10</button>
+          </div>
+        </div>
+      </details>
+
       <div class="lobby-actions">
-        <button id="createBtn" class="btn btn-primary">Create Room</button>
-        <div class="divider"><span>or</span></div>
+        <button id="soloBtn" class="btn btn-primary">🎮 Play Solo</button>
+        <div class="divider"><span>or with a friend</span></div>
+        <button id="createBtn" class="btn btn-secondary">Create Room</button>
         <div class="join-row">
           <input id="roomCode" type="text" maxlength="5" placeholder="ROOM CODE" autocomplete="off" />
           <button id="joinBtn" class="btn btn-secondary">Join</button>
@@ -36,7 +69,7 @@
   <!-- WAITING SCREEN -->
   <section id="waiting" class="screen">
     <div class="lobby-card">
-      <h2>Waiting for opponent...</h2>
+      <h2>Waiting for opponent... 💫</h2>
       <p class="tagline">Share this code with a friend</p>
       <div class="room-code-display" id="roomCodeDisplay">-----</div>
       <button id="copyCodeBtn" class="btn btn-secondary">Copy Code</button>
@@ -50,13 +83,13 @@
     <header class="game-header">
       <button id="leaveBtn" class="btn-icon" title="Leave room">←</button>
       <div class="header-info">
-        <span class="room-tag">Room <span id="gameRoomCode"></span></span>
-        <span class="timer" id="timer">--</span>
+        <span class="room-tag" id="modeTag">Solo</span>
+        <span class="room-tag" id="settingsTag">5 letters · 6 tries</span>
       </div>
       <button id="rulesBtn" class="btn-icon" title="Rules">?</button>
     </header>
 
-    <div class="boards">
+    <div class="boards" id="boards">
       <div class="board-wrap" id="player1Wrap">
         <div class="player-info">
           <span class="player-name" id="player1Name">You</span>
@@ -85,7 +118,7 @@
       <p id="resultMessage"></p>
       <p class="word-reveal">The word was <strong id="resultWord"></strong></p>
       <div class="modal-actions">
-        <button id="rematchBtn" class="btn btn-primary">Rematch</button>
+        <button id="rematchBtn" class="btn btn-primary">Play Again</button>
         <button id="exitBtn" class="btn btn-ghost">Exit to Lobby</button>
       </div>
     </div>
@@ -94,17 +127,17 @@
   <!-- RULES MODAL -->
   <div id="rulesModal" class="modal">
     <div class="modal-content">
-      <h2>How to Play</h2>
+      <h2>How to Play 💖</h2>
       <ul class="rules-list">
-        <li>Guess the 5-letter word in 6 tries.</li>
+        <li>Guess the word in your chosen number of tries.</li>
         <li><span class="tile-mini correct">A</span> Letter is correct and in the right spot.</li>
         <li><span class="tile-mini present">B</span> Letter is in the word but wrong spot.</li>
         <li><span class="tile-mini absent">C</span> Letter is not in the word.</li>
-        <li>You and your opponent guess the same word.</li>
-        <li>First to guess correctly wins. Tie-breaker: fewest attempts.</li>
-        <li>You have 90 seconds total per round.</li>
+        <li>You can only enter real English words.</li>
+        <li>In multiplayer: you and your friend guess the same word.</li>
+        <li>First to guess wins. Tie-breaker: fewest tries.</li>
       </ul>
-      <button id="closeRulesBtn" class="btn btn-primary">Got it</button>
+      <button id="closeRulesBtn" class="btn btn-primary">Got it ✨</button>
     </div>
   </div>
 

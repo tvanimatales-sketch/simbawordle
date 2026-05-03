@@ -4,10 +4,11 @@ let myId = null;
 let currentRoom = null;
 let myUsername = '';
 let currentGuess = '';
-let myAttempts = 0;        // server-confirmed attempts
+let myAttempts = 0;
 let canType = false;
 let gameFinished = false;
-const MAX_ATTEMPTS = 6;
+let gameMode = 'duel'; // 'solo' or 'duel'
+let settings = { length: 5, attempts: 6 };
 
 // ===== DOM =====
 const screens = {
@@ -32,7 +33,69 @@ function toast(msg) {
   }, 2000);
 }
 
-// ===== Lobby =====
+// ===== Theme picker =====
+const savedTheme = localStorage.getItem('wordleTheme') || 'pastel';
+document.body.setAttribute('data-theme', savedTheme);
+function setTheme(theme) {
+  document.body.setAttribute('data-theme', theme);
+  localStorage.setItem('wordleTheme', theme);
+  document.querySelectorAll('.theme-option').forEach(opt => {
+    opt.classList.toggle('active', opt.dataset.theme === theme);
+  });
+}
+setTheme(savedTheme);
+
+$('themeBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  $('themeMenu').classList.toggle('active');
+});
+document.addEventListener('click', e => {
+  if (!$('themeMenu').contains(e.target) && e.target !== $('themeBtn')) {
+    $('themeMenu').classList.remove('active');
+  }
+});
+document.querySelectorAll('.theme-option').forEach(opt => {
+  opt.addEventListener('click', () => {
+    setTheme(opt.dataset.theme);
+    $('themeMenu').classList.remove('active');
+  });
+});
+
+// ===== Settings (length & attempts pills) =====
+document.querySelectorAll('#lengthPills .pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('#lengthPills .pill').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+    settings.length = parseInt(pill.dataset.length, 10);
+  });
+});
+document.querySelectorAll('#attemptsPills .pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('#attemptsPills .pill').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+    settings.attempts = parseInt(pill.dataset.attempts, 10);
+  });
+});
+
+// ===== Lobby actions =====
+$('soloBtn').addEventListener('click', () => {
+  const username = $('username').value.trim();
+  if (!username) {
+    $('lobbyError').textContent = 'Please enter a username';
+    return;
+  }
+  myUsername = username;
+  socket.emit('createSolo', { username, settings }, (res) => {
+    if (res.error) {
+      $('lobbyError').textContent = res.error;
+    } else {
+      currentRoom = res.roomCode;
+      gameMode = 'solo';
+      // Game starts automatically; the roundStart event handles the screen change
+    }
+  });
+});
+
 $('createBtn').addEventListener('click', () => {
   const username = $('username').value.trim();
   if (!username) {
@@ -40,11 +103,12 @@ $('createBtn').addEventListener('click', () => {
     return;
   }
   myUsername = username;
-  socket.emit('createRoom', { username }, (res) => {
+  socket.emit('createRoom', { username, settings }, (res) => {
     if (res.error) {
       $('lobbyError').textContent = res.error;
     } else {
       currentRoom = res.roomCode;
+      gameMode = 'duel';
       $('roomCodeDisplay').textContent = res.roomCode;
       showScreen('waiting');
     }
@@ -54,20 +118,16 @@ $('createBtn').addEventListener('click', () => {
 $('joinBtn').addEventListener('click', () => {
   const username = $('username').value.trim();
   const roomCode = $('roomCode').value.trim().toUpperCase();
-  if (!username) {
-    $('lobbyError').textContent = 'Please enter a username';
-    return;
-  }
-  if (!roomCode) {
-    $('lobbyError').textContent = 'Please enter a room code';
-    return;
-  }
+  if (!username) { $('lobbyError').textContent = 'Please enter a username'; return; }
+  if (!roomCode) { $('lobbyError').textContent = 'Please enter a room code'; return; }
   myUsername = username;
   socket.emit('joinRoom', { username, roomCode }, (res) => {
     if (res.error) {
       $('lobbyError').textContent = res.error;
     } else {
       currentRoom = res.roomCode;
+      gameMode = 'duel';
+      if (res.settings) settings = res.settings;
     }
   });
 });
@@ -75,19 +135,17 @@ $('joinBtn').addEventListener('click', () => {
 $('roomCode').addEventListener('input', e => {
   e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 });
-
 $('roomCode').addEventListener('keypress', e => {
   if (e.key === 'Enter') $('joinBtn').click();
 });
-
 $('username').addEventListener('keypress', e => {
-  if (e.key === 'Enter') $('createBtn').click();
+  if (e.key === 'Enter') $('soloBtn').click();
 });
 
 $('copyCodeBtn').addEventListener('click', () => {
   if (!currentRoom) return;
   navigator.clipboard.writeText(currentRoom).then(() => {
-    $('copyCodeBtn').textContent = 'Copied!';
+    $('copyCodeBtn').textContent = 'Copied! ✨';
     setTimeout(() => $('copyCodeBtn').textContent = 'Copy Code', 1500);
   }).catch(() => {});
 });
@@ -109,10 +167,13 @@ $('closeRulesBtn').addEventListener('click', () => $('rulesModal').classList.rem
 // ===== Build boards =====
 function buildBoard(boardEl) {
   boardEl.innerHTML = '';
-  for (let r = 0; r < MAX_ATTEMPTS; r++) {
+  // Set up grid columns based on word length
+  const columns = `repeat(${settings.length}, 1fr)`;
+  for (let r = 0; r < settings.attempts; r++) {
     const row = document.createElement('div');
     row.className = 'board-row';
-    for (let c = 0; c < 5; c++) {
+    row.style.gridTemplateColumns = columns;
+    for (let c = 0; c < settings.length; c++) {
       const tile = document.createElement('div');
       tile.className = 'tile';
       tile.dataset.row = r;
@@ -121,6 +182,8 @@ function buildBoard(boardEl) {
     }
     boardEl.appendChild(row);
   }
+  // The board itself needs aspect-ratio set based on length:attempts
+  boardEl.style.aspectRatio = `${settings.length} / ${settings.attempts}`;
 }
 
 // ===== Build keyboard =====
@@ -148,17 +211,15 @@ function buildKeyboard() {
     kb.appendChild(rowEl);
   });
 }
-
 buildKeyboard();
 
 // ===== Input handling =====
 function handleKeyPress(key) {
   if (!canType || gameFinished) return;
-
   if (key === 'ENTER') {
-    if (currentGuess.length !== 5) {
+    if (currentGuess.length !== settings.length) {
       shakeCurrentRow();
-      toast('Need 5 letters');
+      toast(`Need ${settings.length} letters`);
       return;
     }
     submitGuess();
@@ -168,7 +229,7 @@ function handleKeyPress(key) {
       renderCurrentGuess();
     }
   } else if (/^[A-Z]$/.test(key)) {
-    if (currentGuess.length < 5) {
+    if (currentGuess.length < settings.length) {
       currentGuess += key.toLowerCase();
       renderCurrentGuess();
     }
@@ -189,7 +250,7 @@ function renderCurrentGuess() {
   const board = $('player1Board');
   const row = board.children[myAttempts];
   if (!row) return;
-  for (let c = 0; c < 5; c++) {
+  for (let c = 0; c < settings.length; c++) {
     const tile = row.children[c];
     const ch = currentGuess[c];
     if (ch) {
@@ -214,41 +275,54 @@ function shakeCurrentRow() {
 
 function submitGuess() {
   socket.emit('guess', { guess: currentGuess });
-  // we don't clear currentGuess yet — wait for server confirmation via roomState
 }
 
-// ===== Render player boards from server state =====
-function renderPlayerBoard(boardEl, guesses, isOpponent, animate = false) {
-  for (let r = 0; r < MAX_ATTEMPTS; r++) {
+// ===== Render boards from server state =====
+// FIX: Don't clear the in-progress current row when re-rendering opponent's progress.
+// We only render up to `guesses.length` rows (the confirmed ones), not the row the
+// player is currently typing into.
+function renderPlayerBoard(boardEl, guesses, isOpponent, animateLast = false) {
+  for (let r = 0; r < settings.attempts; r++) {
     const row = boardEl.children[r];
+    if (!row) continue;
     const guess = guesses[r];
-    for (let c = 0; c < 5; c++) {
-      const tile = row.children[c];
-      tile.classList.remove('filled', 'correct', 'present', 'absent', 'revealing');
-      if (guess) {
+    if (guess) {
+      // This row is a confirmed guess — render it with feedback
+      for (let c = 0; c < settings.length; c++) {
+        const tile = row.children[c];
+        tile.classList.remove('filled', 'correct', 'present', 'absent', 'revealing');
         tile.textContent = isOpponent ? '' : guess.word[c].toUpperCase();
         tile.classList.add(guess.result[c]);
-        if (animate && r === guesses.length - 1) {
-          // animate the freshly-submitted row
+        if (animateLast && r === guesses.length - 1) {
           tile.style.animationDelay = `${c * 100}ms`;
           tile.classList.add('revealing');
         }
-      } else {
-        tile.textContent = '';
+      }
+    } else if (!isOpponent && r === myAttempts) {
+      // This is the current row I'm typing into — DON'T touch it,
+      // let renderCurrentGuess() handle it. Leaves typed letters intact.
+      // (do nothing)
+    } else {
+      // This is an empty future row — make sure it's clear of any stale state
+      for (let c = 0; c < settings.length; c++) {
+        const tile = row.children[c];
+        tile.classList.remove('filled', 'correct', 'present', 'absent', 'revealing');
+        if (!tile.classList.contains('filled')) {
+          tile.textContent = '';
+        }
       }
     }
   }
 }
 
 function updateKeyboardColors(myGuesses) {
-  // best-color rule: correct > present > absent
   const best = {};
+  const rank = { correct: 3, present: 2, absent: 1 };
   myGuesses.forEach(g => {
     g.word.split('').forEach((ch, i) => {
       const upper = ch.toUpperCase();
-      const cur = best[upper];
       const newRes = g.result[i];
-      const rank = { correct: 3, present: 2, absent: 1 };
+      const cur = best[upper];
       if (!cur || rank[newRes] > rank[cur]) {
         best[upper] = newRes;
       }
@@ -261,59 +335,68 @@ function updateKeyboardColors(myGuesses) {
   });
 }
 
+function updateHeaderInfo() {
+  $('modeTag').textContent = gameMode === 'solo' ? 'Solo' : 'Duel';
+  $('settingsTag').textContent = `${settings.length} letters · ${settings.attempts} tries`;
+}
+
 // ===== Server events =====
 socket.on('connect', () => { myId = socket.id; });
 
 socket.on('roomState', (state) => {
   if (!state) return;
-  // Identify me and opponent
+  if (state.settings) settings = state.settings;
+  if (state.mode) gameMode = state.mode;
+
   const me = state.players.find(p => p.id === myId);
   const opp = state.players.find(p => p.id !== myId);
 
-  if (state.players.length === 2 && state.started) {
-    // make sure we're on the game screen
-    if (!screens.game.classList.contains('active')) {
-      $('gameRoomCode').textContent = currentRoom || '';
-      buildBoard($('player1Board'));
-      buildBoard($('player2Board'));
-      showScreen('game');
-    }
+  // Adjust boards container for solo vs duel
+  $('boards').classList.toggle('solo', gameMode === 'solo');
+
+  if (state.started && !screens.game.classList.contains('active')) {
+    updateHeaderInfo();
+    buildBoard($('player1Board'));
+    if (gameMode === 'duel') buildBoard($('player2Board'));
+    showScreen('game');
   }
 
   if (me) {
-    $('player1Name').textContent = me.username + ' (you)';
+    $('player1Name').textContent = me.username + (gameMode === 'duel' ? ' (you)' : '');
     const prevAttempts = myAttempts;
     myAttempts = me.guesses.length;
     const newGuess = myAttempts > prevAttempts;
     renderPlayerBoard($('player1Board'), me.guesses, false, newGuess);
     updateKeyboardColors(me.guesses);
-
     if (newGuess) {
       currentGuess = '';
+      // Re-render the now-empty current row in case it had stale content
+      renderCurrentGuess();
+    } else {
+      // Important: keep the in-progress letters visible
+      renderCurrentGuess();
     }
-
     canType = state.started && !state.finished && !me.finished;
 
     let status = 'guessing...';
     if (me.won) status = '🏆 won!';
     else if (me.finished) status = 'out of guesses';
-    else status = `${MAX_ATTEMPTS - me.guesses.length} left`;
+    else status = `${settings.attempts - me.guesses.length} left`;
     $('player1Status').textContent = status;
     $('player1Status').className = 'player-status' + (me.won ? ' won' : me.finished ? ' lost' : '');
   }
 
-  if (opp) {
+  if (opp && gameMode === 'duel') {
     $('player2Name').textContent = opp.username;
     renderPlayerBoard($('player2Board'), opp.guesses, true);
-
     let status = 'guessing...';
     if (opp.won) status = '🏆 won!';
     else if (opp.finished) status = 'out of guesses';
     else if (opp.guesses.length === 0) status = 'thinking...';
-    else status = `attempt ${opp.guesses.length}/${MAX_ATTEMPTS}`;
+    else status = `attempt ${opp.guesses.length}/${settings.attempts}`;
     $('player2Status').textContent = status;
     $('player2Status').className = 'player-status' + (opp.won ? ' won' : opp.finished ? ' lost' : '');
-  } else {
+  } else if (gameMode === 'duel') {
     $('player2Name').textContent = 'Waiting...';
     $('player2Status').textContent = '';
   }
@@ -321,54 +404,51 @@ socket.on('roomState', (state) => {
   gameFinished = state.finished;
 });
 
-socket.on('roundStart', ({ timeLeft }) => {
+socket.on('roundStart', ({ settings: newSettings, mode }) => {
+  if (newSettings) settings = newSettings;
+  if (mode) gameMode = mode;
   $('resultModal').classList.remove('active');
-  $('gameRoomCode').textContent = currentRoom || '';
+  updateHeaderInfo();
+  $('boards').classList.toggle('solo', gameMode === 'solo');
   buildBoard($('player1Board'));
-  buildBoard($('player2Board'));
+  if (gameMode === 'duel') buildBoard($('player2Board'));
   document.querySelectorAll('.key').forEach(k => k.classList.remove('correct', 'present', 'absent'));
   currentGuess = '';
   myAttempts = 0;
   gameFinished = false;
   canType = true;
-  updateTimer(timeLeft);
   showScreen('game');
 });
-
-socket.on('timer', (timeLeft) => {
-  updateTimer(timeLeft);
-});
-
-function updateTimer(seconds) {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  const display = `${m}:${s.toString().padStart(2, '0')}`;
-  $('timer').textContent = display;
-  if (seconds <= 10) $('timer').classList.add('warning');
-  else $('timer').classList.remove('warning');
-}
 
 socket.on('roundEnd', ({ word, winner, reason }) => {
   canType = false;
   gameFinished = true;
   $('resultWord').textContent = word.toUpperCase();
-  let title = 'Round Over';
-  let message = '';
+  let title, message;
 
-  if (winner === 'draw') {
-    title = '🤝 Draw!';
-    message = 'You both got it in the same number of tries.';
-  } else if (winner === myUsername) {
-    title = '🎉 You Won!';
-    message = 'Great guessing!';
-  } else if (winner) {
-    title = '😞 You Lost';
-    message = `${winner} got it first.`;
+  if (gameMode === 'solo') {
+    if (winner === myUsername) {
+      title = '🎉 You Won!';
+      message = 'Nicely done!';
+    } else {
+      title = '💔 So close!';
+      message = 'Better luck next time!';
+    }
   } else {
-    title = 'Round Over';
-    message = reason === 'timeout' ? 'Time ran out!' : 'Neither of you got it.';
+    if (winner === 'draw') {
+      title = '🤝 Draw!';
+      message = 'You both got it in the same number of tries.';
+    } else if (winner === myUsername) {
+      title = '🎉 You Won!';
+      message = 'Great guessing!';
+    } else if (winner) {
+      title = '😞 You Lost';
+      message = `${winner} got it first.`;
+    } else {
+      title = 'Round Over';
+      message = 'Neither of you got it.';
+    }
   }
-
   $('resultTitle').textContent = title;
   $('resultMessage').textContent = message;
   setTimeout(() => $('resultModal').classList.add('active'), 800);
@@ -376,21 +456,19 @@ socket.on('roundEnd', ({ word, winner, reason }) => {
 
 socket.on('opponentLeft', () => {
   toast('Opponent left the room');
-  setTimeout(() => {
-    leaveRoom();
-  }, 1500);
+  setTimeout(() => leaveRoom(), 1500);
 });
 
-socket.on('errorMsg', (msg) => {
-  toast(msg);
+socket.on('invalidGuess', (msg) => {
+  shakeCurrentRow();
+  toast(msg || 'Not a real word');
 });
 
-// ===== Rematch =====
+// ===== Rematch / exit =====
 $('rematchBtn').addEventListener('click', () => {
   socket.emit('rematch');
   $('resultModal').classList.remove('active');
 });
-
 $('exitBtn').addEventListener('click', () => {
   $('resultModal').classList.remove('active');
   leaveRoom();
